@@ -51,7 +51,7 @@
 | S9 | `impl<T> { ... } Box;` | generic impl |
 | S10 | `space { fn max(int a, int b) int { ... } } math;` | space (self-impl): no parentheses; **always call it as `math::max(1, 2)`**, including from inside the space |
 | S11 | `Point::new(3, 4)` `p.sum()` | static call with `::`; instance methods with `.` |
-| S12 | `Point p = .{x: 1, y: 2};` | struct literal |
+| S12 | `Point p = .{x: 1, y: 2};` or `return .{x: 1, y: 2};` | the declaration or function return type supplies the expected named struct type |
 | S13 | `fn __add__(Point self, Point other) Point { ... }` | operator method names: `__add__ __sub__ __mul__ __div__ __mod__ __neg__ __eq__ __ne__ __lt__ __le__ __gt__ __ge__` (`a + b` dispatches automatically) |
 | S14 | Interfaces are satisfied **structurally**: a type with all the methods satisfies the interface; the interface name is not written on `impl` | checked at assignment/call sites |
 
