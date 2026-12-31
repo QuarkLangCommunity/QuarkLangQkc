@@ -1,0 +1,13 @@
+// S12: return context supplies the struct name for both field forms.
+type struct { int x; int y; } Point;
+impl {
+    fn mk(int x, int y) Point { return .{x: x, y: y}; }
+    fn sum(Point self) int { return self.x + self.y; }
+} Point;
+fn swap(Point p) Point { return .{p.y, p.x}; }
+fn main(IOStream io) {
+    Point p = Point::mk(3, 4);
+    Point q = swap(p);
+    io.println(p.x, p.y, p.sum());
+    io.println(q.x, q.y);
+}

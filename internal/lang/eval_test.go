@@ -109,6 +109,47 @@ fn main(IOStream io) {
 	}
 }
 
+func TestReturnStructLiteral(t *testing.T) {
+	out, err := runSrc(t, `
+type struct { int x; int y; } Point;
+impl {
+    fn mk(int x, int y) Point { return .{y: y, x: x}; }
+    fn sum(Point self) int { return self.x + self.y; }
+} Point;
+fn main(IOStream io) {
+    Point p = Point::mk(3, 4);
+    io.println(p.x, p.y, p.sum());
+}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out != "3 4 7\n" {
+		t.Fatalf("got %q", out)
+	}
+}
+
+func TestReturnStructLiteralErrors(t *testing.T) {
+	withLocalizer(t, i18n.New(i18n.EN))
+	for _, tc := range []struct{ ret, literal, want string }{
+		{"Point", ".{x: 1}", "Point requires 2 fields"},
+		{"Point", ".{x: 1, y: 2, z: 3}", "Point requires 2 fields"},
+		{"Point", ".{x: 1, z: 2}", `Point has no field "z"`},
+		{"Point", ".{x: true, y: 2}", `field "x": cannot assign bool to int`},
+		{"Point", ".{1, true}", `field "y": cannot assign bool to int`},
+		{"Box<int>", ".{v: true}", `field "v": cannot assign bool to int`},
+		{"int", ".{x: 1, y: 2}", "return type is int, got ."},
+	} {
+		src := fmt.Sprintf(`
+type struct { int x; int y; } Point;
+type struct<T> { T v; } Box;
+fn bad() %s { return %s; }
+fn main(IOStream io) {}`, tc.ret, tc.literal)
+		if _, err := Compile(src); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("return %s as %s: got %v, want %q", tc.literal, tc.ret, err, tc.want)
+		}
+	}
+}
+
 // Rolling List: * takes the head, next rolls forward, for syntactic sugar, exhaustion, reset
 func TestRollingList(t *testing.T) {
 	out, err := runSrc(t, `

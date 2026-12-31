@@ -1164,6 +1164,47 @@ func (c *checker) checkBlock(b *Block, sc *cScope) error {
 	return nil
 }
 
+// A declaration and a return provide the same context for .{...}. Both backends
+// read the name from the literal, and the interpreter also needs the field widths.
+func (c *checker) checkStructLiteral(sl *StructLit, typ *Type, sc *cScope, pos Pos, name string) error {
+	def, has := c.structs[typ.FName]
+	if !has {
+		return c.errfID(pos, i18n.MsgTypecheckCompileerrorUnknownStructQ, typ.FName)
+	}
+	if len(sl.Fields) != len(def.Types) {
+		return c.errfID(pos, i18n.MsgTypecheckTypeerrorSRequiresDFieldsBut, typ.FName, len(def.Types), len(sl.Fields))
+	}
+	subst := c.instanceSubst(def, typ)
+	for i, f := range sl.Fields {
+		fname := f.Name
+		if fname == "" && i < len(def.TypesOrder) {
+			fname = def.TypesOrder[i]
+		}
+		ft, has := def.Types[fname]
+		if !has {
+			return c.errfID(pos, i18n.MsgTypecheckTypeerrorSNoFieldQ, typ.FName, fname)
+		}
+		fv, err := c.infer(f.X, sc)
+		if err != nil {
+			return err
+		}
+		want, err := c.substType(ft, subst, pos)
+		if err != nil {
+			return err
+		}
+		if err := c.checkIfaceStrict(fv, want, pos, "struct literal "+name+"."+fname); err != nil {
+			return err
+		}
+		if !assignable(fv, want) && !(isRawBits(want) && isIntConst(f.X)) {
+			return c.errfID(pos, i18n.MsgTypecheckTypeerrorFieldQCannotAssignS, fname, fv, want)
+		}
+		// a raw-bits or uchar field stores exactly its width (f is a copy: write the slice element)
+		sl.Fields[i].Bits = storeWidth(want)
+	}
+	sl.Name = typ.FName
+	return nil
+}
+
 func (c *checker) checkStmt(st Stmt, sc *cScope) error {
 	switch s := st.(type) {
 	case *ExprStmt:
@@ -1190,6 +1231,9 @@ func (c *checker) checkStmt(st Stmt, sc *cScope) error {
 		return c.checkBlock(s.Catch, inner)
 	case *ReturnStmt:
 		if s.X != nil {
+			if sl, ok := s.X.(*StructLit); ok && c.curRet != nil && c.curRet.Kind == tStruct && c.curRet.FName != "." {
+				return c.checkStructLiteral(sl, c.curRet, sc, s.Pos, "return")
+			}
 			t, err := c.infer(s.X, sc)
 			if err != nil {
 				return err
@@ -1300,43 +1344,10 @@ func (c *checker) checkStmt(st Stmt, sc *cScope) error {
 		}
 		v := &cVar{typ: typ, init: false, isConst: s.Decor == "const", refPerm: perm, refScope: scope}
 		if s.Init != nil {
-			// .{...} literal → named struct: fields are matched and the type name is bound (xmind §struct literals)
 			if sl, ok := s.Init.(*StructLit); ok && typ.Kind == tStruct && typ.FName != "." {
-				def, has := c.structs[typ.FName]
-				if !has {
-					return c.errfID(s.Pos, i18n.MsgTypecheckCompileerrorUnknownStructQ, typ.FName)
+				if err := c.checkStructLiteral(sl, typ, sc, s.Pos, s.Name); err != nil {
+					return err
 				}
-				if len(sl.Fields) != len(def.Types) {
-					return c.errfID(s.Pos, i18n.MsgTypecheckTypeerrorSRequiresDFieldsBut, typ.FName, len(def.Types), len(sl.Fields))
-				}
-				for i, f := range sl.Fields {
-					fname := f.Name
-					if fname == "" && i < len(def.TypesOrder) {
-						fname = def.TypesOrder[i]
-					}
-					ft, has := def.Types[fname]
-					if !has {
-						return c.errfID(s.Pos, i18n.MsgTypecheckTypeerrorSNoFieldQ, typ.FName, fname)
-					}
-					fv, err := c.infer(f.X, sc)
-					if err != nil {
-						return err
-					}
-					subst := c.instanceSubst(def, typ)
-					want, err := c.substType(ft, subst, s.Pos)
-					if err != nil {
-						return err
-					}
-					if err := c.checkIfaceStrict(fv, want, s.Pos, "struct literal "+s.Name+"."+f.Name); err != nil {
-						return err
-					}
-					if !assignable(fv, want) && !(isRawBits(want) && isIntConst(f.X)) {
-						return c.errfID(s.Pos, i18n.MsgTypecheckTypeerrorFieldQCannotAssignS, f.Name, fv, want)
-					}
-					// a raw-bits or uchar field stores exactly its width (f is a copy: write the slice element)
-					sl.Fields[i].Bits = storeWidth(want)
-				}
-				sl.Name = typ.FName
 				v.init = true
 			} else if lit, isLit := s.Init.(*ListLit); isLit && c.literalProtocol(typ) {
 				// [...] is an overloadable notation: a type that defines the literal protocol builds
